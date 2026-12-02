@@ -8,6 +8,7 @@ jobs:
   run-dbt-production:
     runs-on: ubuntu-latest
 
+    # Lấy các biến môi trường từ GitHub Secrets
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
@@ -15,6 +16,8 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
     defaults:
       run:
@@ -40,9 +43,16 @@ jobs:
       - name: Install dbt packages
         run: dbt deps --profiles-dir .
 
-      - name: Run dbt models
-        run: dbt run --profiles-dir .
-
-
-      - name: Run dbt tests
-        run: dbt test --profiles-dir .
+      # Chạy dbt build
+      - name: Run dbt build
+        run: dbt build --profiles-dir .
+      
+      # Đẩy manifest.json mới nhất lên Supabase Storage để phục vụ Slim CI
+      - name: Upload manifest.json to Supabase Storage
+        run: |
+          curl -f -X POST "${{ env.SUPABASE_URL }}/storage/v1/object/dbt-artifacts/prod/manifest.json" \
+            -H "Authorization: Bearer ${{ env.SUPABASE_SERVICE_ROLE_KEY }}" \
+            -H "apikey: ${{ env.SUPABASE_SERVICE_ROLE_KEY }}" \
+            -H "Content-Type: application/json" \
+            -H "x-upsert: true" \
+            --data-binary @target/manifest.json
