@@ -1,7 +1,6 @@
 name: dbt CD Pipeline (Production Deploy)
 
 on:
-  # Trigger tự động ngay lập tức mỗi khi có code được push (hoặc merge PR) vào nhánh main
   push:
     branches: [ main ]
 
@@ -33,14 +32,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      # Cài đặt thư viện từ requirements.txt ở thư mục gốc
+
       - name: Install dependencies
         working-directory: .
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      # Cài đặt các dbt packages (nếu có)
+ 
       - name: Install dbt packages
         run: dbt deps --profiles-dir .
 
