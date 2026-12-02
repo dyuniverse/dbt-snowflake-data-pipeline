@@ -4,16 +4,12 @@ on:
   # Trigger tự động ngay lập tức mỗi khi có code được push (hoặc merge PR) vào nhánh main
   push:
     branches: [ main ]
-  
-  # (Tùy chọn) Hoặc bạn có thể bật lịch trình chạy định kỳ tự động mỗi ngày vào 2h sáng (giờ UTC)
-  # schedule:
-  #   - cron: '0 2 * * *'
 
 jobs:
   run-dbt-production:
     runs-on: ubuntu-latest
 
-    # Vẫn lấy các biến nhạy cảm từ "két sắt" GitHub Secrets
+    # Lấy các biến môi trường từ GitHub Secrets
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
@@ -21,6 +17,8 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
     defaults:
       run:
@@ -46,10 +44,16 @@ jobs:
       - name: Install dbt packages
         run: dbt deps --profiles-dir .
 
-      # BƯỚC QUAN TRỌNG NHẤT CỦA CD: Chạy transform dữ liệu trên Snowflake
-      - name: Run dbt models
-        run: dbt run --profiles-dir .
-
-      # Kiểm tra lại tính toàn vẹn của dữ liệu sau khi chạy
-      - name: Run dbt tests
-        run: dbt test --profiles-dir .
+      # Chạy dbt build
+      - name: Run dbt build
+        run: dbt build --profiles-dir .
+      
+      # Đẩy manifest.json mới nhất lên Supabase Storage để phục vụ Slim CI
+      - name: Upload manifest.json to Supabase Storage
+        run: |
+          curl -f -X POST "${{ env.SUPABASE_URL }}/storage/v1/object/dbt-artifacts/prod/manifest.json" \
+            -H "Authorization: Bearer ${{ env.SUPABASE_SERVICE_ROLE_KEY }}" \
+            -H "apikey: ${{ env.SUPABASE_SERVICE_ROLE_KEY }}" \
+            -H "Content-Type: application/json" \
+            -H "x-upsert: true" \
+            --data-binary @target/manifest.json
