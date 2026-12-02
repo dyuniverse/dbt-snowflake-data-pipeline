@@ -1,13 +1,11 @@
 name: dbt CI Pipeline
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
     branches: [ main ]
 
 jobs:
-  run-dbt-test:
+  run-dbt-slim-ci:
     runs-on: ubuntu-latest
 
     env:
@@ -17,6 +15,8 @@ jobs:
       SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
       SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
       SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
     defaults:
       run:
@@ -37,12 +37,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-
-      - name: Run dbt debug
-        run: dbt debug --profiles-dir .
-
       - name: Install dbt packages
         run: dbt deps --profiles-dir .
 
-      - name: Run dbt test
-        run: dbt test --profiles-dir .
+      - name: Download prod manifest from Supabase Storage
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/state"
+          BASE_URL="${SUPABASE_URL%/}"
+          curl -f -L \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            "${BASE_URL}/storage/v1/object/dbt-artifacts/prod/manifest.json" \
+            -o "$GITHUB_WORKSPACE/state/manifest.json"
+
+      - name: Run dbt Slim CI
+        run: |
+          dbt build \
+            --select state:modified+ \
+            --defer \
+            --state "$GITHUB_WORKSPACE/state" \
+            --profiles-dir .
